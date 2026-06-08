@@ -15,8 +15,15 @@
 /.next/
 /out/
 
+# cloudflare / opennext
+/.open-next/
+/.wrangler/
+
 # production
 /build
+
+# 本地 SQLite 数据
+/data/
 
 # misc
 .DS_Store
@@ -34,3 +41,6 @@ pnpm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.idea
+.omc

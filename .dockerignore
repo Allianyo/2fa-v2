@@ -1,0 +1,44 @@
+# 依赖（builder 内重新安装）
+node_modules
+
+# 构建产物
+.next
+.open-next
+
+# 数据
+data
+*.db
+*.db-wal
+*.db-shm
+
+# Git
+.git
+.gitignore
+
+# IDE
+.vscode
+.idea
+*.swp
+*.swo
+
+# 日志
+*.log
+npm-debug.log*
+
+# Cloudflare 专用
+wrangler.jsonc
+.wrangler
+
+# 文档
+*.md
+LICENSE
+
+# CI / 工具
+.github
+.omc
+.claude
+
+# 杂项
+.DS_Store
+.env
+.env.local

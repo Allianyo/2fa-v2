@@ -1,19 +1,33 @@
-import { Button } from "@/components/ui/button"
+"use client"
+
+import { useVault } from "@/hooks/use-vault"
+import { useOnlineStatus } from "@/hooks/use-online-status"
+import { UnlockScreen } from "@/components/unlock-screen"
+import { Vault } from "@/components/vault"
+import { ConflictDialog } from "@/components/conflict-dialog"
+import { OfflineBanner } from "@/components/offline-banner"
+import { NetworkStatus } from "@/components/network-status"
 
 export default function Page() {
+  const vault = useVault()
+  const isOnline = useOnlineStatus(vault.triggerSyncCheck)
+
   return (
-    <div className="flex min-h-svh p-6">
-      <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
-        <div>
-          <h1 className="font-medium">Project ready!</h1>
-          <p>You may now add components and start building.</p>
-          <p>We&apos;ve already added the button component for you.</p>
-          <Button className="mt-2">Button</Button>
+    <>
+      <OfflineBanner isOnline={isOnline} message={vault.offlineMessage} />
+
+      {vault.initializing ? (
+        <div className="text-muted-foreground flex min-h-svh items-center justify-center text-sm">
+          加载中...
         </div>
-        <div className="font-mono text-xs text-muted-foreground">
-          (Press <kbd>d</kbd> to toggle dark mode)
-        </div>
-      </div>
-    </div>
+      ) : vault.unlocked ? (
+        <Vault vault={vault} />
+      ) : (
+        <UnlockScreen onUnlock={vault.unlock} onSetup={vault.setupPassword} />
+      )}
+
+      <ConflictDialog conflict={vault.conflict} onResolve={vault.resolveConflict} />
+      <NetworkStatus isOnline={isOnline} />
+    </>
   )
 }
