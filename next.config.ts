@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
   // Docker 部署需要 standalone 最小化产物；CF 构建时保持默认（undefined）
   output: isDockerBuild ? "standalone" : undefined,
 
+  // 【仅 dev】允许从局域网 IP 访问 dev server 的 /_next 资源，否则跨源被拦、页面卡在"加载中"。
+  // 换网络后 IP 变了就改这里；不影响生产构建。手机测试登录还需 HTTPS（npm run dev:https）。
+  allowedDevOrigins: ["192.168.20.106"],
+
   // 【MUST-A 隔离】better-sqlite3 仅在 Docker 构建声明为外部包并 trace 进 standalone；
   // CF 构建不声明——否则 OpenNext 会把整个包（含原生 .node）拷进 worker 产物。
   // CF 端靠 sqlite-store 的 turbopackIgnore 动态 import 隔离，运行时永不触达（走 KV 分支）。
