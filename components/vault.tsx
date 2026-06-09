@@ -13,7 +13,7 @@ import { copyText } from "@/lib/clipboard"
 import type { VaultApi } from "@/hooks/use-vault"
 
 export function Vault({ vault }: { vault: VaultApi }) {
-  const { keys, logout, addKey, deleteKey, renameKey, importKeys, exportKeys } = vault
+  const { keys, logout, addKey, deleteKey, updateKey, importKeys, exportKeys } = vault
   const [search, setSearch] = useState("")
   const [addOpen, setAddOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
@@ -22,7 +22,9 @@ export function Vault({ vault }: { vault: VaultApi }) {
   const filtered = useMemo(() => {
     const f = search.toLowerCase().trim()
     if (!f) return keys
-    return keys.filter((k) => k.name.toLowerCase().includes(f))
+    return keys.filter(
+      (k) => k.name.toLowerCase().includes(f) || k.remark?.toLowerCase().includes(f),
+    )
   }, [keys, search])
 
   const editingKey = keys.find((k) => k.id === editId)
@@ -110,8 +112,9 @@ export function Vault({ vault }: { vault: VaultApi }) {
       <EditKeyDialog
         open={!!editingKey}
         initialName={editingKey?.name ?? ""}
+        initialRemark={editingKey?.remark ?? ""}
         onOpenChange={(o) => !o && setEditId(null)}
-        onSubmit={(newName) => renameKey(editId as string, newName)}
+        onSubmit={(newName, remark) => updateKey(editId as string, newName, remark)}
       />
     </div>
   )

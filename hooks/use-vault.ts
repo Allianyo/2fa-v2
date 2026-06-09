@@ -355,9 +355,10 @@ export function useVault() {
 
   // ============ 密钥增删改 ============
   const addKey = useCallback(
-    async (name: string, secret: string): Promise<string | null> => {
+    async (name: string, secret: string, remark?: string): Promise<string | null> => {
       name = name.trim()
       secret = secret.trim()
+      remark = remark?.trim()
       if (!name) return "请输入名称"
       if (!secret) return "请输入密钥"
       if (keys.some((k) => k.name === name)) return "该名称已存在"
@@ -366,7 +367,9 @@ export function useVault() {
       } catch {
         return "密钥格式无效"
       }
-      const next = [...keys, { id: generateId(), name, secret }]
+      const entry: TokenKey = { id: generateId(), name, secret }
+      if (remark) entry.remark = remark
+      const next = [...keys, entry]
       setKeys(next)
       await saveKeys(next)
       return null
@@ -384,17 +387,21 @@ export function useVault() {
     [keys, saveKeys],
   )
 
-  const renameKey = useCallback(
-    async (id: string, newName: string): Promise<string | null> => {
+  const updateKey = useCallback(
+    async (id: string, newName: string, remark: string): Promise<string | null> => {
       newName = newName.trim()
+      remark = remark.trim()
       if (!newName) return "名称不能为空"
       const key = keys.find((k) => String(k.id) === String(id))
       if (!key) return null
       if (keys.some((k) => k !== key && k.name === newName)) return "该名称已存在"
-      const next = keys.map((k) => (k === key ? { ...k, name: newName } : k))
+      // 备注为空则删除该字段，保持数据干净
+      const next = keys.map((k) =>
+        k === key ? { ...k, name: newName, ...(remark ? { remark } : { remark: undefined }) } : k,
+      )
       setKeys(next)
       await saveKeys(next)
-      toast("已重命名")
+      toast("已保存")
       return null
     },
     [keys, saveKeys],
@@ -412,7 +419,11 @@ export function useVault() {
     const exportData = {
       version: 1,
       exported_at: exportedAt,
-      keys: keys.map((k) => ({ name: k.name, secret: k.secret })),
+      keys: keys.map((k) => ({
+        name: k.name,
+        secret: k.secret,
+        ...(k.remark ? { remark: k.remark } : {}),
+      })),
     }
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" })
     const url = URL.createObjectURL(blob)
@@ -436,7 +447,9 @@ export function useVault() {
       }
       try {
         const text = await file.text()
-        const data = JSON.parse(text) as { keys?: Array<{ name?: string; secret?: string }> }
+        const data = JSON.parse(text) as {
+          keys?: Array<{ name?: string; secret?: string; remark?: string }>
+        }
         if (!data.keys || !Array.isArray(data.keys)) {
           alert("无效的备份文件格式")
           return
@@ -453,7 +466,10 @@ export function useVault() {
           }
           try {
             await generateTOTP(item.secret)
-            next.push({ id: generateId(), name: item.name, secret: item.secret })
+            const entry: TokenKey = { id: generateId(), name: item.name, secret: item.secret }
+            const remark = item.remark?.trim()
+            if (remark) entry.remark = remark
+            next.push(entry)
             existingNames.add(item.name)
             imported++
           } catch {
@@ -551,7 +567,7 @@ export function useVault() {
     logout,
     addKey,
     deleteKey,
-    renameKey,
+    updateKey,
     importKeys,
     exportKeys,
     resolveConflict,

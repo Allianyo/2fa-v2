@@ -20,11 +20,12 @@ export function AddKeyDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAdd: (name: string, secret: string) => Promise<string | null>
+  onAdd: (name: string, secret: string, remark: string) => Promise<string | null>
 }) {
   const [tab, setTab] = useState<Tab>("manual")
   const [name, setName] = useState("")
   const [secret, setSecret] = useState("")
+  const [remark, setRemark] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [cameraStatus, setCameraStatus] = useState(DEFAULT_CAMERA_STATUS)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -185,6 +186,7 @@ export function AddKeyDialog({
       setTab("manual")
       setName("")
       setSecret("")
+      setRemark("")
       setError(null)
       setPreviewUrl(null)
       setCameraStatus(DEFAULT_CAMERA_STATUS)
@@ -226,7 +228,7 @@ export function AddKeyDialog({
 
   const handleAdd = async () => {
     setError(null)
-    const err = await onAdd(name, secret)
+    const err = await onAdd(name, secret, remark)
     if (err) {
       setError(err)
       return
@@ -272,6 +274,15 @@ export function AddKeyDialog({
                 placeholder="Base32 密钥"
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="key-remark">备注（可选）</Label>
+              <Input
+                id="key-remark"
+                placeholder="例如: 绑定的邮箱或用途"
+                value={remark}
+                onChange={(e) => setRemark(e.target.value)}
               />
             </div>
           </TabsContent>

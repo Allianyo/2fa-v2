@@ -45,6 +45,9 @@ export function TokenCard({
         <div className="text-foreground font-mono text-2xl font-semibold tracking-wider tabular-nums">
           {code ? formatCode(code) : "··· ···"}
         </div>
+        {tokenKey.remark && (
+          <div className="text-muted-foreground/70 mt-1 truncate text-xs">{tokenKey.remark}</div>
+        )}
       </div>
       <div className="flex items-center justify-between gap-3">
         <svg viewBox="0 0 36 36" className="size-11 shrink-0" aria-hidden>

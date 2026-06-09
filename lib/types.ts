@@ -5,6 +5,8 @@ export interface TokenKey {
   id: string
   name: string
   secret: string
+  /** 可选备注：记录该密钥绑定的账号/邮箱/用途等。旧数据可能缺失，故为可选 */
+  remark?: string
 }
 
 /** 云端读取结果 */
