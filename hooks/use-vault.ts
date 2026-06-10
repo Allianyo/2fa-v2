@@ -454,13 +454,17 @@ export function useVault() {
           alert("无效的备份文件格式")
           return
         }
-        const existingNames = new Set(keys.map((k) => k.name))
+        // 去重键: name + secret 组合, 仅当两者都相同才视为重复并跳过
+        // 用   作分隔符避免 name/secret 拼接产生歧义
+        const makeDedupKey = (name: string, secret: string) => `${name} ${secret}`
+        const existingKeys = new Set(keys.map((k) => makeDedupKey(k.name, k.secret)))
         const next = [...keys]
         let imported = 0
         let skipped = 0
         for (const item of data.keys) {
           if (!item.name || !item.secret) continue
-          if (existingNames.has(item.name)) {
+          const dedupKey = makeDedupKey(item.name, item.secret)
+          if (existingKeys.has(dedupKey)) {
             skipped++
             continue
           }
@@ -470,7 +474,7 @@ export function useVault() {
             const remark = item.remark?.trim()
             if (remark) entry.remark = remark
             next.push(entry)
-            existingNames.add(item.name)
+            existingKeys.add(dedupKey)
             imported++
           } catch {
             skipped++
