@@ -17,7 +17,7 @@ export function Vault({ vault }: { vault: VaultApi }) {
   const [search, setSearch] = useState("")
   const [addOpen, setAddOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
-  const { codes, remaining } = useTotpTick(keys)
+  const { codes, remaining, period } = useTotpTick(keys)
 
   const filtered = useMemo(() => {
     const f = search.toLowerCase().trim()
@@ -90,6 +90,7 @@ export function Vault({ vault }: { vault: VaultApi }) {
               tokenKey={k}
               code={codes.get(k.id)}
               remaining={remaining}
+              period={period}
               onCopy={handleCopy}
               onEdit={(id) => setEditId(id)}
               onDelete={deleteKey}

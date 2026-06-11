@@ -9,6 +9,8 @@ export interface TotpTick {
   codes: Map<string, string>
   /** 当前 30s 周期剩余秒数 */
   remaining: number
+  /** 当前 30s 周期序号，周期切换时 +1，用于重启圆环动画 */
+  period: number
 }
 
 /**
@@ -20,8 +22,14 @@ export function useTotpTick(keys: TokenKey[]): TotpTick {
   const [codes, setCodes] = useState<Map<string, string>>(new Map())
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
+    // 对齐整秒边界调度，避免 setInterval 漂移导致数字翻转与圆环动画错位
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      setNow(Date.now())
+      timer = setTimeout(tick, 1000 - (Date.now() % 1000))
+    }
+    timer = setTimeout(tick, 1000 - (Date.now() % 1000))
+    return () => clearTimeout(timer)
   }, [])
 
   const period = Math.floor(now / 30000)
@@ -40,5 +48,5 @@ export function useTotpTick(keys: TokenKey[]): TotpTick {
   }, [period, keys])
 
   const remaining = 30 - Math.floor((now / 1000) % 30)
-  return { codes, remaining }
+  return { codes, remaining, period }
 }

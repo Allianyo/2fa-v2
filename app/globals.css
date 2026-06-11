@@ -135,3 +135,27 @@
     @apply font-sans;
     }
 }
+
+/* 倒计时引线：30s 线性燃尽，由负 animation-delay 与 TOTP 周期起点对齐 */
+@keyframes countdown-burn {
+    from {
+        transform: scaleX(1);
+    }
+    to {
+        transform: scaleX(0);
+    }
+}
+
+/* 新验证码入场：换码瞬间轻微上浮 + 聚焦 */
+@keyframes code-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+        filter: blur(4px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+        filter: blur(0);
+    }
+}
