@@ -8,6 +8,9 @@ interface ApiGetResponse {
   data: string | null
 }
 
+/** 403 = 服务端白名单拒绝写入（实例未开放注册），用独立错误码与网络故障区分 */
+export const ERR_FORBIDDEN = "FORBIDDEN"
+
 export async function apiGet(keyHash: string): Promise<ApiGetResponse> {
   const response = await fetch(`/api/data?key=${encodeURIComponent(keyHash)}`)
   if (!response.ok) throw new Error("API Error")
@@ -25,6 +28,7 @@ export async function apiSave(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ key: keyHash, data: encryptedData, salt, version }),
   })
+  if (response.status === 403) throw new Error(ERR_FORBIDDEN)
   if (!response.ok) throw new Error("API Error")
   return response.json() as Promise<{ success: boolean }>
 }
@@ -33,6 +37,7 @@ export async function apiDelete(keyHash: string): Promise<{ success: boolean }> 
   const response = await fetch(`/api/data?key=${encodeURIComponent(keyHash)}`, {
     method: "DELETE",
   })
+  if (response.status === 403) throw new Error(ERR_FORBIDDEN)
   if (!response.ok) throw new Error("API Error")
   return response.json() as Promise<{ success: boolean }>
 }
