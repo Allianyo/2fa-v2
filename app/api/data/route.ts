@@ -1,10 +1,13 @@
-// 加密 blob 键值存储 API（取代原 Express src/server.js 与 Cloudflare worker.js）。
-// 契约与原版严格一致：GET/PUT/DELETE /api/data；服务端只存密文，零业务逻辑（零知识）。
-
 import { getStore } from "@/lib/storage"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+
+// 允许访问的 vault key，逗号分隔。留空 = 不限制（首次部署时用）
+const ALLOWED_KEYS = (process.env.ALLOWED_KEYS ?? "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean)
 
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -19,6 +22,11 @@ function jsonResponse(data: unknown, status = 200): Response {
   })
 }
 
+function isAllowed(key: string): boolean {
+  if (ALLOWED_KEYS.length === 0) return true
+  return ALLOWED_KEYS.includes(key)
+}
+
 export async function OPTIONS(): Promise<Response> {
   return new Response(null, { headers: corsHeaders })
 }
@@ -30,6 +38,9 @@ export async function GET(request: Request): Promise<Response> {
 
     if (!key || key.length < 32) {
       return jsonResponse({ error: "Invalid key" }, 400)
+    }
+    if (!isAllowed(key)) {
+      return jsonResponse({ error: "Forbidden" }, 403)
     }
 
     const store = await getStore()
@@ -61,8 +72,10 @@ export async function PUT(request: Request): Promise<Response> {
     if (!data) {
       return jsonResponse({ error: "Missing data" }, 400)
     }
+    if (!isAllowed(key)) {
+      return jsonResponse({ error: "Forbidden" }, 403)
+    }
 
-    // 服务端始终用自身 Date.now() 覆盖 updatedAt（与原 server.js/worker.js 一致）
     const stored = JSON.stringify({
       encryptedData: data,
       salt,
@@ -85,13 +98,16 @@ export async function DELETE(request: Request): Promise<Response> {
     const url = new URL(request.url)
     const key = url.searchParams.get("key")
 
-    // 与原版一致：DELETE 仅校验 key 是否存在，不校验长度
     if (!key) {
       return jsonResponse({ error: "Missing key" }, 400)
+    }
+    if (!isAllowed(key)) {
+      return jsonResponse({ error: "Forbidden" }, 403)
     }
 
     const store = await getStore()
     await store.delete(key)
+
     return jsonResponse({ success: true })
   } catch (error) {
     console.error("数据库错误:", error)
