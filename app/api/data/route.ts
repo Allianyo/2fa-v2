@@ -3,10 +3,10 @@ import { getStore } from "@/lib/storage"
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-// 允许访问的 vault key，逗号分隔。留空 = 不限制（首次部署时用）
+// 允许访问的 vault key，逗号分隔。留空 = 不限制（首次创建账户时用）
 const ALLOWED_KEYS = (process.env.ALLOWED_KEYS ?? "")
   .split(",")
-  .map((s) => s.trim())
+  .map((s) => s.trim().toLowerCase())
   .filter(Boolean)
 
 const corsHeaders: Record<string, string> = {
@@ -24,7 +24,7 @@ function jsonResponse(data: unknown, status = 200): Response {
 
 function isAllowed(key: string): boolean {
   if (ALLOWED_KEYS.length === 0) return true
-  return ALLOWED_KEYS.includes(key)
+  return ALLOWED_KEYS.includes(key.toLowerCase())
 }
 
 export async function OPTIONS(): Promise<Response> {
@@ -39,8 +39,11 @@ export async function GET(request: Request): Promise<Response> {
     if (!key || key.length < 32) {
       return jsonResponse({ error: "Invalid key" }, 400)
     }
+
+    // 关键：非白名单 key 返回「不存在」，不返回 403。
+    // 登录流程会用 50000 次迭代的旧 key 探测一次，403 会让整个登录直接失败。
     if (!isAllowed(key)) {
-      return jsonResponse({ error: "Forbidden" }, 403)
+      return jsonResponse({ exists: false, data: null })
     }
 
     const store = await getStore()
@@ -72,6 +75,7 @@ export async function PUT(request: Request): Promise<Response> {
     if (!data) {
       return jsonResponse({ error: "Missing data" }, 400)
     }
+    // 写入必须白名单，这里是真正的门
     if (!isAllowed(key)) {
       return jsonResponse({ error: "Forbidden" }, 403)
     }
