@@ -16,7 +16,7 @@ import {
 } from "@/lib/crypto"
 import { generateTOTP } from "@/lib/totp"
 import { generateId } from "@/lib/id"
-import { apiSave, loadKeysFromCloud } from "@/lib/api-client"
+import { ERR_FORBIDDEN, apiSave, loadKeysFromCloud } from "@/lib/api-client"
 import { clearSession, loadSession, saveSession } from "@/lib/session"
 import { offlineManager } from "@/lib/offline-manager"
 import { migrateFromV1 } from "@/lib/migrate"
@@ -34,11 +34,18 @@ export interface ConflictState {
 /** useVault 返回值类型，供组件 props 使用 */
 export type VaultApi = ReturnType<typeof useVault>
 
+/** 服务端拒绝写入时的统一提示 */
+const MSG_FORBIDDEN = "此实例未开放注册，仅限本人使用"
+
 function validatePassword(password: string): { valid: boolean; error?: string } {
   if (password.length < 8) return { valid: false, error: "密码至少需要8个字符" }
   if (!/[a-zA-Z]/.test(password)) return { valid: false, error: "密码需要包含至少一个字母" }
   if (!/[0-9]/.test(password)) return { valid: false, error: "密码需要包含至少一个数字" }
   return { valid: true }
+}
+
+function isForbidden(error: unknown): boolean {
+  return error instanceof Error && error.message === ERR_FORBIDDEN
 }
 
 export function useVault() {
@@ -106,28 +113,33 @@ export function useVault() {
   )
 
   // ============ 保存（云端 + 离线缓存） ============
-  const saveKeys = useCallback(async (nextKeys: TokenKey[]) => {
-    const mk = masterKeyRef.current
-    const kh = keyHashRef.current
-    const salt = saltRef.current
-    if (!mk || !kh || !salt) return
-    const encrypted = await encrypt(nextKeys, mk)
+  // opts.throwOnForbidden：创建账户时用，把 403 抛给调用方换成可读提示
+  const saveKeys = useCallback(
+    async (nextKeys: TokenKey[], opts?: { throwOnForbidden?: boolean }) => {
+      const mk = masterKeyRef.current
+      const kh = keyHashRef.current
+      const salt = saltRef.current
+      if (!mk || !kh || !salt) return
+      const encrypted = await encrypt(nextKeys, mk)
 
-    if (offlineManager.isOnline) {
-      try {
-        await apiSave(kh, encrypted, salt)
-        // 云端保存成功：标记缓存为已同步（locallyModified=false），否则下次登录会误判冲突
-        await offlineManager.saveOfflineCache(kh, encrypted, salt, CURRENT_VERSION, Date.now())
-      } catch (error) {
-        console.error("云端保存失败:", error)
+      if (offlineManager.isOnline) {
+        try {
+          await apiSave(kh, encrypted, salt)
+          // 云端保存成功：标记缓存为已同步（locallyModified=false），否则下次登录会误判冲突
+          await offlineManager.saveOfflineCache(kh, encrypted, salt, CURRENT_VERSION, Date.now())
+        } catch (error) {
+          if (opts?.throwOnForbidden && isForbidden(error)) throw error
+          console.error("云端保存失败:", error)
+          await offlineManager.saveOfflineCache(kh, encrypted, salt, CURRENT_VERSION)
+          toast("已保存到本地（云端同步失败）")
+        }
+      } else {
         await offlineManager.saveOfflineCache(kh, encrypted, salt, CURRENT_VERSION)
-        toast("已保存到本地（云端同步失败）")
+        toast("已保存到本地（离线模式）")
       }
-    } else {
-      await offlineManager.saveOfflineCache(kh, encrypted, salt, CURRENT_VERSION)
-      toast("已保存到本地（离线模式）")
-    }
-  }, [])
+    },
+    [],
+  )
 
   // ============ 冲突处理（声明在 unlock 之前，供其调用） ============
   const openConflict = useCallback(
@@ -170,13 +182,21 @@ export function useVault() {
         const masterKey = await deriveKey(password, decodeSalt(salt), PBKDF2_ITERATIONS.V2)
         applyAuth(masterKey, keyHash, salt)
         setKeys([])
-        await saveKeys([])
+        // 首次写入即创建云端记录：被白名单拒绝时把 403 抛上来，避免"假成功"
+        await saveKeys([], { throwOnForbidden: true })
 
         saveSession(await exportKey(masterKey), keyHash, salt)
         setOfflineMessage(null)
         setUnlocked(true)
         return null
-      } catch {
+      } catch (error) {
+        if (isForbidden(error)) {
+          // 回滚：清掉刚建立的内存态，避免界面上出现一个云端并不存在的账户
+          resetAuth()
+          setKeys([])
+          return MSG_FORBIDDEN
+        }
+        console.error("创建账户失败:", error)
         return "网络错误，请重试"
       }
     },
@@ -184,92 +204,99 @@ export function useVault() {
   )
 
   // ============ 登录解锁（在线/离线/网络错误三路径 + v1 迁移） ============
-  const unlock = useCallback(async (password: string): Promise<string | null> => {
-    if (!password) return "请输入密码"
+  const unlock = useCallback(
+    async (password: string): Promise<string | null> => {
+      if (!password) return "请输入密码"
 
-    try {
-      if (offlineManager.isOnline) {
-        // 在线：先探测 v1 旧账户（50000 次），再走 v2（600000 次）——双探测不可省
-        const oldKeyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V1_KEY_HASH)
-        const oldCloudData = await loadKeysFromCloud(oldKeyHash)
+      try {
+        if (offlineManager.isOnline) {
+          // 在线：先探测 v1 旧账户（50000 次），再走 v2（600000 次）——双探测不可省
+          const oldKeyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V1_KEY_HASH)
+          const oldCloudData = await loadKeysFromCloud(oldKeyHash)
 
-        if (oldCloudData.exists) {
-          const result = await migrateFromV1(password, oldKeyHash, oldCloudData)
-          if (!result.success) return result.error ?? "迁移失败"
-          applyAuth(result.masterKey!, result.keyHash!, result.salt!)
-          setKeys(result.keys!)
-          // 迁移已 apiSave 到云端，缓存同样标记为已同步，避免迁移后首次登录误报冲突
+          if (oldCloudData.exists) {
+            const result = await migrateFromV1(password, oldKeyHash, oldCloudData)
+            if (!result.success) return result.error ?? "迁移失败"
+            applyAuth(result.masterKey!, result.keyHash!, result.salt!)
+            setKeys(result.keys!)
+            // 迁移已 apiSave 到云端，缓存同样标记为已同步，避免迁移后首次登录误报冲突
+            await offlineManager.saveOfflineCache(
+              result.keyHash!,
+              await encrypt(result.keys!, result.masterKey!),
+              result.salt!,
+              CURRENT_VERSION,
+              Date.now(),
+            )
+            saveSession(await exportKey(result.masterKey!), result.keyHash!, result.salt!)
+            setOfflineMessage(null)
+            setUnlocked(true)
+            return null
+          }
+
+          const keyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V2)
+          const cloudData = await loadKeysFromCloud(keyHash)
+
+          if (!cloudData.exists) {
+            // 云端无数据，尝试离线缓存
+            const r = await unlockFromCache(password, keyHash, "使用离线缓存（云端无数据）")
+            if (r === "ok") return null
+            if (r === "bad-password") return "密码错误"
+            return "密码错误或账户不存在"
+          }
+
+          const salt = cloudData.salt as string
+          const masterKey = await deriveKey(password, decodeSalt(salt), PBKDF2_ITERATIONS.V2)
+
+          let decrypted: TokenKey[]
+          try {
+            decrypted = await decrypt<TokenKey[]>(cloudData.data as string, masterKey)
+          } catch {
+            resetAuth()
+            return "密码错误"
+          }
+
+          // 冲突检测
+          const offlineData = await offlineManager.getOfflineCache(keyHash)
+          if (
+            offlineData &&
+            offlineManager.detectConflict(offlineData, cloudData.updatedAt || Date.now())
+          ) {
+            applyAuth(masterKey, keyHash, salt)
+            await openConflict(offlineData, cloudData, masterKey)
+            return null
+          }
+
           await offlineManager.saveOfflineCache(
-            result.keyHash!,
-            await encrypt(result.keys!, result.masterKey!),
-            result.salt!,
+            keyHash,
+            cloudData.data as string,
+            salt,
             CURRENT_VERSION,
-            Date.now(),
+            cloudData.updatedAt,
           )
-          saveSession(await exportKey(result.masterKey!), result.keyHash!, result.salt!)
-          setOfflineMessage(null)
-          setUnlocked(true)
+
+          await applySession(masterKey, keyHash, salt, decrypted, null)
           return null
-        }
-
-        const keyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V2)
-        const cloudData = await loadKeysFromCloud(keyHash)
-
-        if (!cloudData.exists) {
-          // 云端无数据，尝试离线缓存
-          const r = await unlockFromCache(password, keyHash, "使用离线缓存（云端无数据）")
+        } else {
+          // 离线模式
+          const keyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V2)
+          const r = await unlockFromCache(password, keyHash, "离线模式")
           if (r === "ok") return null
           if (r === "bad-password") return "密码错误"
-          return "密码错误或账户不存在"
+          return "离线模式需要先在线登录过一次"
         }
-
-        const salt = cloudData.salt as string
-        const masterKey = await deriveKey(password, decodeSalt(salt), PBKDF2_ITERATIONS.V2)
-
-        let decrypted: TokenKey[]
-        try {
-          decrypted = await decrypt<TokenKey[]>(cloudData.data as string, masterKey)
-        } catch {
-          resetAuth()
-          return "密码错误"
-        }
-
-        // 冲突检测
-        const offlineData = await offlineManager.getOfflineCache(keyHash)
-        if (offlineData && offlineManager.detectConflict(offlineData, cloudData.updatedAt || Date.now())) {
-          applyAuth(masterKey, keyHash, salt)
-          await openConflict(offlineData, cloudData, masterKey)
-          return null
-        }
-
-        await offlineManager.saveOfflineCache(
-          keyHash,
-          cloudData.data as string,
-          salt,
-          CURRENT_VERSION,
-          cloudData.updatedAt,
-        )
-
-        await applySession(masterKey, keyHash, salt, decrypted, null)
-        return null
-      } else {
-        // 离线模式
+      } catch (error) {
+        if (isForbidden(error)) return MSG_FORBIDDEN
+        console.error("解锁错误:", error)
+        // 网络错误，尝试离线缓存
         const keyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V2)
-        const r = await unlockFromCache(password, keyHash, "离线模式")
+        const r = await unlockFromCache(password, keyHash, "网络错误，使用离线缓存")
         if (r === "ok") return null
         if (r === "bad-password") return "密码错误"
-        return "离线模式需要先在线登录过一次"
+        return "网络错误，请重试"
       }
-    } catch (error) {
-      console.error("解锁错误:", error)
-      // 网络错误，尝试离线缓存
-      const keyHash = await deriveKeyHash(password, PBKDF2_ITERATIONS.V2)
-      const r = await unlockFromCache(password, keyHash, "网络错误，使用离线缓存")
-      if (r === "ok") return null
-      if (r === "bad-password") return "密码错误"
-      return "网络错误，请重试"
-    }
-  }, [openConflict, applySession, unlockFromCache])
+    },
+    [openConflict, applySession, unlockFromCache],
+  )
 
   // ============ 退出 ============
   const logout = useCallback(() => {
@@ -314,8 +341,8 @@ export function useVault() {
         setUnlocked(true)
       } catch (error) {
         console.error("冲突解决错误:", error)
-        alert("数据解密失败，请重新登录")
-        logout()
+        alert(isForbidden(error) ? MSG_FORBIDDEN : "数据解密失败，请重新登录")
+        if (!isForbidden(error)) logout()
       }
     },
     [conflict, logout],
@@ -455,8 +482,8 @@ export function useVault() {
           return
         }
         // 去重键: name + secret 组合, 仅当两者都相同才视为重复并跳过
-        // 用   作分隔符避免 name/secret 拼接产生歧义
-        const makeDedupKey = (name: string, secret: string) => `${name} ${secret}`
+        // 用 \u0000 作分隔符避免 name/secret 拼接产生歧义
+        const makeDedupKey = (name: string, secret: string) => `${name}\u0000${secret}`
         const existingKeys = new Set(keys.map((k) => makeDedupKey(k.name, k.secret)))
         const next = [...keys]
         let imported = 0
