@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { TokenCard } from "@/components/token-card"
 import { AddKeyDialog } from "@/components/add-key-dialog"
 import { EditKeyDialog } from "@/components/edit-key-dialog"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useTotpTick } from "@/hooks/use-totp-tick"
 import { copyText } from "@/lib/clipboard"
 import type { VaultApi } from "@/hooks/use-vault"
@@ -17,7 +18,8 @@ export function Vault({ vault }: { vault: VaultApi }) {
   const [search, setSearch] = useState("")
   const [addOpen, setAddOpen] = useState(false)
   const [editId, setEditId] = useState<string | null>(null)
-  const { codes, remaining, period } = useTotpTick(keys)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
+  const { codes, nextCodes, remaining, period } = useTotpTick(keys)
 
   const filtered = useMemo(() => {
     const f = search.toLowerCase().trim()
@@ -28,10 +30,11 @@ export function Vault({ vault }: { vault: VaultApi }) {
   }, [keys, search])
 
   const editingKey = keys.find((k) => k.id === editId)
+  const deletingKey = keys.find((k) => k.id === deleteId)
 
-  const handleCopy = async (code: string) => {
-    const ok = await copyText(code.replace(/\s/g, ""))
-    toast(ok ? "已复制" : "复制失败")
+  const handleCopy = async (text: string, label = "内容") => {
+    const ok = await copyText(text)
+    toast(ok ? `已复制${label}` : "复制失败")
   }
 
   return (
@@ -89,11 +92,12 @@ export function Vault({ vault }: { vault: VaultApi }) {
               key={k.id}
               tokenKey={k}
               code={codes.get(k.id)}
+              nextCode={nextCodes.get(k.id)}
               remaining={remaining}
               period={period}
               onCopy={handleCopy}
               onEdit={(id) => setEditId(id)}
-              onDelete={deleteKey}
+              onDelete={(id) => setDeleteId(id)}
             />
           ))}
         </div>
@@ -116,6 +120,23 @@ export function Vault({ vault }: { vault: VaultApi }) {
         initialRemark={editingKey?.remark ?? ""}
         onOpenChange={(o) => !o && setEditId(null)}
         onSubmit={(newName, remark) => updateKey(editId as string, newName, remark)}
+      />
+
+      <ConfirmDialog
+        open={!!deleteId}
+        title="删除密钥"
+        description={
+          deletingKey
+            ? `确定删除「${deletingKey.name}」吗？删除后无法恢复，未导出备份将永久丢失。`
+            : undefined
+        }
+        confirmText="删除"
+        destructive
+        onConfirm={async () => {
+          if (deleteId) await deleteKey(deleteId)
+          setDeleteId(null)
+        }}
+        onOpenChange={(o) => !o && setDeleteId(null)}
       />
     </div>
   )
