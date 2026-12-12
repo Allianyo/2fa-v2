@@ -198,12 +198,27 @@ export function TokenCard({
           >
             {code ? formatCode(code) : "··· ···"}
           </div>
-          <div className="flex shrink-0 flex-col items-end leading-tight">
+                    {/* 下一个验证码：可点击复制，stopPropagation 阻止冒泡触发卡片的「复制当前验证码」 */}
+          <button
+            type="button"
+            disabled={!nextCode}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (nextCode) onCopy(nextCode.replace(/\s/g, ""), "下一个验证码")
+            }}
+            title={nextCode ? "点击复制下一个验证码" : undefined}
+            aria-label="复制下一个验证码"
+            className={cn(
+              "flex shrink-0 flex-col items-end rounded-md px-1.5 py-0.5 leading-tight transition-colors",
+              "hover:bg-accent/60 focus-visible:bg-accent focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none",
+              "active:scale-[0.97] disabled:cursor-default disabled:hover:bg-transparent",
+            )}
+          >
             <span className="text-muted-foreground/50 text-[10px]">下一个</span>
             <span className="text-muted-foreground/70 font-mono text-[11px] tracking-wider tabular-nums">
               {nextCode ? formatCode(nextCode) : "··· ···"}
             </span>
-          </div>
+          </button>
         </div>
 
         {tokenKey.remark && (
