@@ -183,7 +183,24 @@ export function useVault() {
         applyAuth(masterKey, keyHash, salt)
         setKeys([])
         // 首次写入即创建云端记录：被白名单拒绝时把 403 抛上来，避免"假成功"
-        await saveKeys([], { throwOnForbidden: true })
+                // 首次写入即创建云端记录：直接看 PUT 状态码，403 说明实例未开放注册
+        const encrypted = await encrypt([], masterKey)
+        const res = await fetch("/api/data", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: keyHash, data: encrypted, salt, version: CURRENT_VERSION }),
+        })
+        if (res.status === 403) {
+          resetAuth()
+          setKeys([])
+          return "此实例未开放注册，仅限本人使用"
+        }
+        if (!res.ok) {
+          resetAuth()
+          setKeys([])
+          return "网络错误，请重试"
+        }
+        await offlineManager.saveOfflineCache(keyHash, encrypted, salt, CURRENT_VERSION, Date.now())
 
         saveSession(await exportKey(masterKey), keyHash, salt)
         setOfflineMessage(null)
