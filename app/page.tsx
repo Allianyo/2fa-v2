@@ -1,5 +1,6 @@
 "use client"
 
+import { BootScreen } from "@/components/boot-screen"
 import { useEffect, useState } from "react"
 import { useVault } from "@/hooks/use-vault"
 import { useOnlineStatus } from "@/hooks/use-online-status"
@@ -32,9 +33,7 @@ export default function Page() {
       <OfflineBanner isOnline={isOnline} message={vault.offlineMessage} />
 
       {vault.initializing ? (
-        <div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
-          加载中...
-        </div>
+        <BootScreen />
       ) : vault.unlocked ? (
         <Vault vault={vault} />
       ) : view === "landing" ? (
