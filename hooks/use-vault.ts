@@ -358,7 +358,7 @@ export function useVault() {
         setUnlocked(true)
       } catch (error) {
         console.error("冲突解决错误:", error)
-        alert(isForbidden(error) ? MSG_FORBIDDEN : "数据解密失败，请重新登录")
+        toast.error(isForbidden(error) ? MSG_FORBIDDEN : "数据解密失败，请重新登录")
         if (!isForbidden(error)) logout()
       }
     },
@@ -421,9 +421,9 @@ export function useVault() {
     [keys, saveKeys],
   )
 
+    // 确认交互由 UI 层（ConfirmDialog）负责，这里只做删除
   const deleteKey = useCallback(
     async (id: string) => {
-      if (!confirm("确定删除这个密钥吗?")) return
       const next = keys.filter((k) => String(k.id) !== String(id))
       setKeys(next)
       await saveKeys(next)
@@ -453,8 +453,8 @@ export function useVault() {
 
   // ============ 导入导出 ============
   const exportKeys = useCallback(() => {
-    if (keys.length === 0) {
-      alert("没有可导出的密钥")
+        if (keys.length === 0) {
+      toast("没有可导出的密钥")
       return
     }
     const now = new Date()
@@ -478,7 +478,7 @@ export function useVault() {
     URL.revokeObjectURL(url)
   }, [keys])
 
-  const importKeys = useCallback(() => {
+    const importKeys = useCallback(() => {
     const input = document.createElement("input")
     input.type = "file"
     input.accept = ".json"
@@ -486,7 +486,7 @@ export function useVault() {
       const file = (e.target as HTMLInputElement).files?.[0]
       if (!file) return
       if (file.size > 1024 * 1024) {
-        alert("文件过大, 请选择小于 1MB 的备份文件")
+        toast.error("文件过大，请选择小于 1MB 的备份文件")
         return
       }
       try {
@@ -495,7 +495,7 @@ export function useVault() {
           keys?: Array<{ name?: string; secret?: string; remark?: string }>
         }
         if (!data.keys || !Array.isArray(data.keys)) {
-          alert("无效的备份文件格式")
+          toast.error("无效的备份文件格式")
           return
         }
         // 去重键: name + secret 组合, 仅当两者都相同才视为重复并跳过
@@ -528,9 +528,9 @@ export function useVault() {
           setKeys(next)
           await saveKeys(next)
         }
-        alert(`导入完成: ${imported} 个成功, ${skipped} 个跳过`)
+        toast(`导入完成：${imported} 个成功，${skipped} 个跳过`)
       } catch {
-        alert("导入失败: 文件格式错误")
+        toast.error("导入失败：文件格式错误")
       }
     }
     input.click()
