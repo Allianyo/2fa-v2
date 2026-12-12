@@ -536,69 +536,88 @@ export function useVault() {
     input.click()
   }, [keys, saveKeys])
 
-  // ============ 初始化（会话恢复） ============
+    // ============ 初始化（会话恢复） ============
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+
+    // IndexedDB 被其他标签页占用、/api/data 无响应都会让 await 永不 resolve，
+    // 这里给每个外部调用加超时，保证 initializing 一定会落到 false
+    const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+      Promise.race([p, new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))])
+
+    const boot = async () => {
       try {
-        await offlineManager.init()
+        await withTimeout(offlineManager.init(), 3000, undefined as void)
       } catch (error) {
         console.error("离线管理器初始化失败:", error)
         offlineManager.db = null
       }
 
       const session = loadSession()
-      if (session) {
-        try {
-          const masterKey = await importKey(session.keyStr)
-          applyAuth(masterKey, session.keyHash, session.salt)
+      if (!session) {
+        if (!cancelled) setUnlocked(false)
+        return
+      }
 
-          if (offlineManager.isOnline) {
-            try {
-              const cloudData = await loadKeysFromCloud(session.keyHash)
-              if (cloudData.exists) {
-                const decrypted = await decrypt<TokenKey[]>(cloudData.data as string, masterKey)
-                await offlineManager.saveOfflineCache(
-                  session.keyHash,
-                  cloudData.data as string,
-                  session.salt,
-                  CURRENT_VERSION,
-                  cloudData.updatedAt,
-                )
-                if (!cancelled) {
-                  setKeys(decrypted)
-                  setUnlocked(true)
-                  setInitializing(false)
-                }
-                return
-              }
-            } catch (error) {
-              console.error("云端加载失败，尝试离线:", error)
-            }
-          }
+      try {
+        const masterKey = await importKey(session.keyStr)
+        applyAuth(masterKey, session.keyHash, session.salt)
 
-          const offlineData = await offlineManager.getOfflineCache(session.keyHash)
-          if (offlineData) {
-            const decrypted = await decrypt<TokenKey[]>(offlineData.encryptedData, masterKey)
+        if (offlineManager.isOnline) {
+          const cloudData = await withTimeout(
+            loadKeysFromCloud(session.keyHash),
+            8000,
+            null,
+          ).catch((error) => {
+            console.error("云端加载失败，尝试离线:", error)
+            return null
+          })
+
+          if (cloudData?.exists) {
+            const decrypted = await decrypt<TokenKey[]>(cloudData.data as string, masterKey)
+            await offlineManager.saveOfflineCache(
+              session.keyHash,
+              cloudData.data as string,
+              session.salt,
+              CURRENT_VERSION,
+              cloudData.updatedAt,
+            )
             if (!cancelled) {
               setKeys(decrypted)
               setUnlocked(true)
-              if (!offlineManager.isOnline) setOfflineMessage("离线模式")
-              setInitializing(false)
             }
             return
           }
-        } catch {
-          clearSession()
-          resetAuth()
         }
-      }
 
-      if (!cancelled) {
-        setUnlocked(false)
-        setInitializing(false)
+        const offlineData = await withTimeout(
+          offlineManager.getOfflineCache(session.keyHash),
+          3000,
+          null,
+        )
+
+        if (offlineData) {
+          const decrypted = await decrypt<TokenKey[]>(offlineData.encryptedData, masterKey)
+          if (!cancelled) {
+            setKeys(decrypted)
+            setUnlocked(true)
+            if (!offlineManager.isOnline) setOfflineMessage("离线模式")
+          }
+          return
+        }
+      } catch {
+        clearSession()
+        resetAuth()
       }
-    })()
+    }
+
+    boot()
+      .catch((error) => console.error("初始化异常:", error))
+      .finally(() => {
+        // 唯一出口：无论成功、失败、超时，这里一定执行
+        if (!cancelled) setInitializing(false)
+      })
+
     return () => {
       cancelled = true
     }
